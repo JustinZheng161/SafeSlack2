@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SafeSlack2 食援时效调度器</title>
+<style>
+  :root{
+    --brand:#1a73e8; --bg:#f8f9fa; --surface:#fff; --text:#202124; --muted:#5f6368;
+    --line:#9aa0a6; --border:#dadce0; --sel:#e8f0fe;
+    --green:#188038; --amber:#b06000; --red:#d93025; --purple:#9334e6;
+    --shadow:0 1px 2px 0 rgba(60,64,67,.3),0 1px 3px 1px rgba(60,64,67,.15);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font-family:"Google Sans",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+
+  header{min-height:64px;display:flex;align-items:center;gap:12px;padding:8px 20px;
+    background:var(--surface);border-bottom:1px solid var(--border);position:sticky;top:0;
+    z-index:30;flex-wrap:wrap}
+  .logo{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:500;white-space:nowrap}
+  .logo .dot{width:28px;height:28px;border-radius:8px;background:var(--brand);color:#fff;
+    display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:700}
+  .controls{display:flex;gap:10px;margin-left:auto;align-items:center;flex-wrap:wrap}
+  select{height:36px;border:1px solid var(--border);border-radius:100px;background:var(--surface);
+    padding:0 14px;font-size:14px;color:var(--text);outline:none;cursor:pointer;font-family:inherit}
+  select:focus{border-color:var(--brand);box-shadow:0 0 0 3px rgba(26,115,232,.15)}
+  .badge{font-size:12px;font-weight:500;padding:6px 14px;border-radius:100px;white-space:nowrap}
+  .badge.opt{background:#e6f4ea;color:var(--green)}
+  .badge.feas{background:#fef7e0;color:var(--amber)}
+  .badge.infeas{background:#fce8e6;color:var(--red)}
+  .badge.heur{background:#f1f3f4;color:var(--muted)}
+  .ghost-btn{height:36px;padding:0 16px;border-radius:100px;border:1px solid var(--border);
+    background:var(--surface);color:var(--brand);font-size:13.5px;font-weight:500;
+    cursor:pointer;font-family:inherit;white-space:nowrap;transition:.15s}
+  .ghost-btn:hover{box-shadow:var(--shadow);background:#f8fbff}
+
+  /* 自定义数据弹窗 */
+  .modal{position:fixed;inset:0;background:rgba(32,33,36,.45);display:none;
+    align-items:center;justify-content:center;z-index:100;padding:24px}
+  .modal.show{display:flex}
+  .mcard{background:var(--surface);border-radius:8px;width:min(720px,100%);max-height:88vh;
+    display:flex;flex-direction:column;box-shadow:0 8px 24px rgba(60,64,67,.3)}
+  .mh{padding:20px 24px 12px}
+  .mh h3{margin:0 0 6px;font-size:17px;font-weight:600}
+  .mh p{margin:0;font-size:12.5px;color:var(--muted);line-height:1.7}
+  .mh code{background:#f1f3f4;padding:1px 5px;border-radius:4px;font-size:11.5px}
+  .mb{padding:0 24px;flex:1;min-height:0;display:flex;flex-direction:column}
+  textarea{width:100%;flex:1;min-height:260px;resize:vertical;border:1px solid var(--border);
+    border-radius:8px;padding:12px 14px;font:12.5px/1.6 "SFMono-Regular",Consolas,monospace;
+    color:var(--text);outline:none;background:#fafbfc}
+  textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px rgba(26,115,232,.12);background:#fff}
+  .merr{color:var(--red);font-size:12.5px;padding:8px 0 0;min-height:18px;white-space:pre-wrap}
+  .mf{padding:14px 24px 20px;display:flex;gap:10px;justify-content:flex-end}
+  .mf button{height:38px;padding:0 22px;border-radius:100px;font-size:14px;font-weight:500;
+    cursor:pointer;font-family:inherit;transition:.15s}
+  .mf .cancel{border:1px solid var(--border);background:var(--surface);color:var(--text)}
+  .mf .run{border:0;background:var(--brand);color:#fff}
+  .mf .run:hover{box-shadow:var(--shadow);filter:brightness(1.05)}
+  .mf .run:disabled{opacity:.6;cursor:default}
+
+  main{max-width:1320px;margin:0 auto;padding:20px 24px 44px}
+  .lead{background:var(--surface);border:1px solid var(--border);border-radius:8px;
+    padding:18px 22px;margin-bottom:16px}
+  .lead h1{margin:0 0 6px;font-size:20px;font-weight:600}
+  .lead p{margin:0;font-size:13.5px;color:var(--muted);line-height:1.7}
+  .lead b{color:var(--text)}
+
+  .notice{background:#e8f0fe;border:1px solid #c6dafc;border-radius:8px;padding:9px 15px;
+    font-size:12.5px;color:#174ea6;margin-bottom:16px}
+
+  .grid{display:grid;grid-template-columns:1.55fr 1fr;gap:16px;margin-bottom:16px}
+
+  .panel{background:var(--surface);border:1px solid var(--border);border-radius:8px;overflow:hidden}
+  .panel-h{padding:14px 18px;border-bottom:1px solid var(--border);display:flex;
+    align-items:center;gap:10px;justify-content:space-between}
+  .panel-h h3{margin:0;font-size:14.5px;font-weight:500}
+  .panel-h .hint{font-size:12px;color:var(--muted)}
+  .panel-b{padding:16px 18px}
+
+  .mapbox{display:flex;justify-content:center;align-items:center;background:#f7f8f6;
+    height:min(52vh,430px);padding:8px 0}
+  #map{height:100%;width:auto;max-width:100%}
+  .playbar{display:flex;align-items:center;gap:14px;padding:12px 18px;
+    border-top:1px solid var(--border);background:#fafbfc}
+  .pbtn{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 20px;
+    border-radius:100px;border:0;background:var(--brand);color:#fff;font-size:14px;
+    font-weight:500;cursor:pointer;font-family:inherit;transition:.2s;white-space:nowrap}
+  .pbtn:hover{box-shadow:var(--shadow);filter:brightness(1.05)}
+  .pbtn.done{background:#5f6368}
+  input[type=range]{flex:1;accent-color:var(--brand);height:4px;cursor:pointer}
+  .clock{font-size:15px;font-weight:600;font-variant-numeric:tabular-nums;
+    font-family:"SFMono-Regular",Consolas,monospace;min-width:56px;text-align:right}
+
+  .legend{display:flex;gap:18px;flex-wrap:wrap;padding:10px 18px;border-top:1px solid #f1f3f4;
+    font-size:12px;color:var(--muted);background:#fff}
+  .legend .it{display:flex;align-items:center;gap:6px}
+  .sw{width:11px;height:11px;flex-shrink:0}
+  .sw.tri{clip-path:polygon(50% 0,100% 100%,0 100%);background:#202124}
+  .sw.cir{border-radius:50%;border:2px dashed #9aa0a6;background:#fff}
+  .sw.sq{border-radius:2px;background:#5f6368}
+  .sw.veh{border-radius:50%;background:var(--brand)}
+
+  .side{display:flex;flex-direction:column;gap:16px}
+  .kpis{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .kpi{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:14px 16px}
+  .kpi .k{font-size:12px;color:var(--muted);margin-bottom:4px}
+  .kpi .v{font-size:24px;font-weight:600;line-height:1.1;font-variant-numeric:tabular-nums}
+  .kpi .u{font-size:11.5px;color:var(--muted);font-weight:400;margin-left:2px}
+  .v.good{color:var(--green)} .v.warn{color:var(--amber)} .v.bad{color:var(--red)}
+
+  .fleet{background:var(--surface);border:1px solid var(--border);border-radius:8px;overflow:hidden}
+  .fleet .fh{padding:12px 16px;border-bottom:1px solid var(--border);font-size:13px;font-weight:500}
+  .vrow{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid #f6f7f8;
+    font-size:12.5px}
+  .vrow:last-child{border-bottom:0}
+  .vdot{width:10px;height:10px;border-radius:50%;flex-shrink:0}
+  .vrow .vname{font-family:"SFMono-Regular",Consolas,monospace;color:var(--muted);width:26px}
+  .vrow .vst{flex:1}
+  .vrow .vtag{font-size:11px;padding:2px 9px;border-radius:100px;white-space:nowrap}
+  .tag-go{background:#e8f0fe;color:var(--brand)}
+  .tag-ok{background:#e6f4ea;color:var(--green)}
+  .tag-idle{background:#f1f3f4;color:var(--muted)}
+
+  .cmp{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+  .algo{border:1px solid var(--border);border-radius:8px;padding:13px 15px;cursor:pointer;transition:.15s}
+  .algo:hover{box-shadow:var(--shadow)}
+  .algo.active{border-color:var(--brand);background:#f8fbff}
+  .algo .nm{font-size:13.5px;font-weight:500;margin-bottom:9px;display:flex;
+    justify-content:space-between;align-items:center;gap:6px}
+  .barline{height:7px;background:#e8eaed;border-radius:100px;overflow:hidden;margin:5px 0}
+  .barline>i{display:block;height:100%;border-radius:100px;background:var(--brand)}
+  .barline.g>i{background:var(--green)}
+  .algo .num{font-size:11.5px;color:var(--muted);display:flex;justify-content:space-between}
+
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th,td{padding:8px 11px;text-align:left;border-bottom:1px solid #f1f3f4}
+  th{font-size:11.5px;color:var(--muted);font-weight:500;background:#fafafa}
+  td.mono,th.mono{font-family:"SFMono-Regular",Consolas,monospace}
+  tr:hover td{background:rgba(0,0,0,.02)}
+  .pill{font-size:11px;padding:2px 9px;border-radius:100px;background:#e6f4ea;color:var(--green)}
+  .pill.warn{background:#fef7e0;color:var(--amber)}
+  .pill.bad{background:#fce8e6;color:var(--red)}
+  .empty{color:var(--muted);font-size:13px;padding:18px 0;text-align:center}
+  footer{max-width:1320px;margin:0 auto;padding:0 24px 36px;font-size:12px;color:var(--muted);line-height:1.7}
+
+  @media(max-width:980px){
+    .grid{grid-template-columns:1fr}
+    .cmp{grid-template-columns:repeat(2,1fr)}
+  }
+  @media(max-width:860px){
+    .logo{font-size:15px}
+    .logo small{display:none}
+    .controls{gap:6px}
+    .controls select{height:32px;padding:0 10px;font-size:13px}
+    .ghost-btn{height:32px;padding:0 12px;font-size:12.5px}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo"><span class="dot">S</span><span>SafeSlack2 食援时效调度器</span></div>
+  <div class="controls">
+    <select id="scSel"></select>
+    <select id="algoSel"></select>
+    <span class="badge heur" id="statusBadge">—</span>
+    <button class="ghost-btn" id="btnCustom">＋ 自定义数据</button>
+  </div>
+</header>
+
+<main>
+  <section class="lead">
+    <h1>把「送到时还剩多少缓冲」变成调度目标</h1>
+    <p>
+      食物救援缺的往往不是食物，而是匹配：短窗口的熟食可能被派给最远的机构，车到，窗口已关。
+      系统在<b>捐赠方确认的交接截止时间</b>、机构容量、车辆条件下安排配送——
+      <b>先送得最多，再让最脆弱的那一单也有余量</b>。
+    </p>
+  </section>
+
+  <div class="notice">
+    ⓘ 演示数据为合成场景。系统仅对外部确认的交接截止时间与资源约束做调度优化，不判断食品是否适合食用，不提供食品安全认证。
+  </div>
+
+  <div class="grid">
+    <section class="panel">
+      <div class="panel-h">
+        <h3>车辆位置回放</h3>
+        <span class="hint" id="mapHint">底图：合成街区（非实际地理位置）· 点「播放」看车辆跑完这一轮</span>
+      </div>
+      <div class="mapbox">
+        <svg id="map" viewBox="-1.2 -1.2 22.4 22.4" preserveAspectRatio="xMidYMid meet"></svg>
+      </div>
+      <div class="playbar">
+        <button class="pbtn" id="playBtn">▶ 播放</button>
+        <input type="range" id="scrub" min="0" max="100" value="0" step="0.1">
+        <span class="clock" id="clock">08:00</span>
+      </div>
+      <div class="legend">
+        <span class="it"><i class="sw tri"></i>车辆基地</span>
+        <span class="it"><i class="sw cir"></i>捐赠点（取货）</span>
+        <span class="it"><i class="sw sq"></i>接收机构</span>
+        <span class="it"><i class="sw veh"></i>车辆</span>
+        <span class="it" style="margin-left:auto;color:#9aa0a6">© OpenStreetMap contributors</span>
+      </div>
+    </section>
+
+    <aside class="side">
+      <div class="kpis">
+        <div class="kpi"><div class="k">已交接</div>
+          <div class="v" id="kDone">0<span class="u">/ 0 单</span></div></div>
+        <div class="kpi"><div class="k">在途车辆</div>
+          <div class="v" id="kBusy">0<span class="u">/ 0 辆</span></div></div>
+        <div class="kpi"><div class="k">最小缓冲</div>
+          <div class="v" id="kSlack">—<span class="u">分钟</span></div></div>
+        <div class="kpi"><div class="k">已送达</div>
+          <div class="v" id="kQty">0<span class="u">份</span></div></div>
+      </div>
+      <div class="fleet">
+        <div class="fh">车辆状态</div>
+        <div id="fleetBody"></div>
+      </div>
+    </aside>
+  </div>
+
+  <section class="panel" style="margin-bottom:16px">
+    <div class="panel-h">
+      <h3>七方案对照</h3>
+      <span class="hint">同一批捐赠、同一套硬约束；绿柱是「最差那单还剩几分钟」</span>
+    </div>
+    <div class="panel-b"><div class="cmp" id="cmp"></div></div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-h">
+      <h3>调度明细</h3>
+      <span class="hint" id="detailHint"></span>
+    </div>
+    <div style="padding:0">
+      <table>
+        <thead><tr>
+          <th class="mono">批次</th><th>数量</th><th class="mono">接收机构</th><th class="mono">车辆</th>
+          <th class="mono">出发</th><th class="mono">交接</th><th class="mono">返回</th>
+          <th class="mono">缓冲</th><th>判定</th>
+        </tr></thead>
+        <tbody id="detailBody"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<footer>
+  SafeSlack2 · CP-SAT 词典序：在送达量之后优化有效缓冲。固定方案 +15 分钟为模拟回放，不是现场效果。<br>
+  内置场景由 <code>web/build_dashboard.py</code> 实跑导出；自定义数据在你的本机求解，不上传。
+</footer>
+
+<!-- 自定义数据弹窗 -->
+<div class="modal" id="modal">
+  <div class="mcard">
+    <div class="mh">
+      <h3>输入合成场景并重新求解</h3>
+      <p>
+        坐标用 <code>0–20</code> 的相对网格（可理解为地图比例，1 单位约等于同等的路程）；
+        <code>deadline</code> 是从场景起点 08:00 起的相对分钟数（例如 <code>120</code> = 10:00）。
+        车辆与机构先按同一速度估算，后续可替换为真实距离矩阵。
+      </p>
+      <p>
+        每个捐赠点必须写明 <code>confirmed</code>（true/false，是否已人工核对时间和数量）与
+        <code>source</code>（<code>donor_confirmed</code> / <code>authority_rule_reference</code> /
+        <code>scenario_assumption</code>）。缺字段直接报错，系统不会替你默认成"已确认"。
+      </p>
+    </div>
+    <div class="mb">
+      <textarea id="jsonInput" spellcheck="false"></textarea>
+      <div class="merr" id="modalErr"></div>
+    </div>
+    <div class="mf">
+      <button class="cancel" id="btnCancel">取消</button>
+      <button class="run" id="btnRun">运行调度</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const DATA = __SAFESLACK_DATA__;
+// 算法清单以数据里的为准：新增算法不需要再改这里
+const ALGO_ORDER = Object.keys(DATA.scenarios[0].algos);
+const COLORS = ["#1a73e8","#188038","#f9b400","#9334e6","#d93025","#12b5cb","#e8710a"];
+const T0 = 8 * 60;
+const MIN_PER_SEC = 16;
+
+let curSc = 0, curAlgo = "SafeSlack";
+let S = { t: 0, playing: false };
+
+const scSel=document.getElementById('scSel'), algoSel=document.getElementById('algoSel');
+function refreshScSel(){
+  scSel.innerHTML='';
+  DATA.scenarios.forEach((s,i)=>{const o=document.createElement('option');o.value=i;
+    o.textContent='场景 '+s.id;scSel.appendChild(o);});
+  scSel.value=curSc;
+}
+refreshScSel();
+ALGO_ORDER.forEach(a=>{const o=document.createElement('option');o.value=a;o.textContent=a;algoSel.appendChild(o);});
+algoSel.value=curAlgo;
+
+const fmt=(v,d=0)=>(v===null||v===undefined)?'—':(d?Number(v).toFixed(d):Math.round(v));
+const effOf=M=>(M.min_slack_eff!==undefined&&M.min_slack_eff!==null)?M.min_slack_eff:M.min_slack;
+const clockStr=m=>{const v=T0+m;return String(Math.floor(v/60)).padStart(2,'0')+':'+String(Math.floor(v%60)).padStart(2,'0');};
+
+const esc = v => String(v).replace(/[&<>"']/g, c => ({
+  '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+})[c]);
+
+function statusClass(s){
+  if(s.indexOf('最优')>=0&&s.indexOf('未')<0)return 'opt';
+  if(s.indexOf('无可行')>=0)return 'infeas';
+  if(s.indexOf('启发')>=0)return 'heur';
+  return 'feas';
+}
+const sc=()=>DATA.scenarios[curSc];
+const planOf=()=>sc().algos[curAlgo].plan;
+const tmax=()=>Math.max(...planOf().map(a=>a.ret),60);
+
+const SVGNS="http://www.w3.org/2000/svg";
+const mapEl=document.getElementById('map');
+const X=x=>x, Y=y=>20-y;
+
+function el(tag,attrs,text){
+  const n=document.createElementNS(SVGNS,tag);
+  for(const k in attrs) n.setAttribute(k,attrs[k]);
+  if(text!==undefined) n.textContent=text;
+  return n;
+}
+function lerp(a,b,f){return [a[0]+(b[0]-a[0])*f, a[1]+(b[1]-a[1])*f];}
+
+/* 沿街道走：把两点之间变成折线（先横后竖或先竖后横），不再画直线 */
+function route(a,b,seedKey){
+  const h=(seedKey||'').split('').reduce((s,c)=>s+c.charCodeAt(0),0);
+  const dx=b[0]-a[0], dy=b[1]-a[1];
+  if(Math.abs(dx)<0.4 || Math.abs(dy)<0.4) return [a,b];
+  // 中间加一个汇合点，形成两段街道路径
+  const t=0.35+(h%40)/100;               // 0.35~0.75，避免所有折点都同一位置
+  if(h%2===0) return [a,[a[0]+dx*t, a[1]],[a[0]+dx*t, b[1]],b];
+  return [a,[a[0], a[1]+dy*t],[b[0], a[1]+dy*t],b];
+}
+function polyLen(pts){let L=0;for(let i=1;i<pts.length;i++){const dx=pts[i][0]-pts[i-1][0],dy=pts[i][1]-pts[i-1][1];L+=Math.hypot(dx,dy);}return L;}
+function alongPoly(pts,f){
+  const total=polyLen(pts); let target=total*f, acc=0;
+  for(let i=1;i<pts.length;i++){
+    const dx=pts[i][0]-pts[i-1][0], dy=pts[i][1]-pts[i-1][1];
+    const seg=Math.hypot(dx,dy);
+    if(acc+seg>=target){const r=seg?(target-acc)/seg:0;return lerp(pts[i-1],pts[i],r);}
+    acc+=seg;
+  }
+  return pts[pts.length-1];
+}
+
+function posOf(task,t){
+  const e=t-task.start, s=task.segs;
+  if(e<0) return null;
+  const s0=s[0],s1=s[1],s2=s[2],s3=s[3],s4=s[4];
+  const P0=sc().base, P1=task.xy_donor, P2=task.xy_receiver;
+  const r1=route(P0,P1,task.i+'out'), r2=route(P1,P2,task.i+'mid'), r3=route(P2,P0,task.i+'ret');
+  if(e<s0) return alongPoly(r1, e/s0);
+  if(e<s0+s1) return P1;
+  if(e<s0+s1+s2) return alongPoly(r2,(e-s0-s1)/s2);
+  if(e<s0+s1+s2+s3) return P2;
+  if(e<s0+s1+s2+s3+s4) return alongPoly(r3,(e-s0-s1-s2-s3)/s4);
+  return null;
+}
+function taskAt(vid,t){
+  const ts=planOf().filter(a=>a.k===vid).sort((a,b)=>a.start-b.start);
+  for(const a of ts) if(t>=a.start && t<=a.ret) return a;
+  return null;
+}
+
+/* 城市底图：街区 / 河流 / 绿地 / 主干道（固定种子，每次一样） */
+function drawCityBase(){
+  let sd=20261201;
+  const rnd=()=>{sd=(sd*1103515245+12345)&0x7fffffff; return sd/0x7fffffff;};
+
+  // 绿地
+  for(let i=0;i<4;i++){
+    const x=rnd()*15+1, y=rnd()*15+1, w=2.2+rnd()*2.8, h=1.6+rnd()*2.2;
+    mapEl.appendChild(el('rect',{x:x,y:Y(y+h),width:w,height:h,rx:.35,fill:'#e7f3e2'}));
+  }
+  // 街区
+  for(let i=0;i<30;i++){
+    const x=rnd()*18+1, y=rnd()*17+1, w=1.1+rnd()*2.1, h=.9+rnd()*1.9;
+    mapEl.appendChild(el('rect',{x:x,y:Y(y+h),width:w,height:h,rx:.12,fill:'#f1f2f4'}));
+  }
+  // 次干道
+  for(let i=0;i<8;i++){
+    const v=1.5+rnd()*17;
+    mapEl.appendChild(el('line',{x1:0,y1:Y(v),x2:20,y2:Y(v),stroke:'#ffffff','stroke-width':.45}));
+    const h2=1.5+rnd()*17;
+    mapEl.appendChild(el('line',{x1:h2,y1:Y(0),x2:h2,y2:Y(20),stroke:'#ffffff','stroke-width':.45}));
+  }
+  // 主干道
+  [5.5,14.5].forEach(v=>{
+    mapEl.appendChild(el('line',{x1:0,y1:Y(v),x2:20,y2:Y(v),stroke:'#ffe9a8','stroke-width':.8}));
+    mapEl.appendChild(el('line',{x1:v,y1:Y(0),x2:v,y2:Y(20),stroke:'#ffe9a8','stroke-width':.8}));
+  });
+  // 河
+  mapEl.appendChild(el('path',{d:`M -1 ${Y(17.5)} Q 5 ${Y(13.8)} 10 ${Y(15.2)} T 21 ${Y(11.6)}`,
+    fill:'none',stroke:'#cfe6f7','stroke-width':1.0,'stroke-linecap':'round'}));
+}
+
+const polyPoints=(pts)=>pts.map(p=>`${X(p[0])},${Y(p[1])}`).join(' ');
+
+function drawMap(){
+  const s=sc(), p=planOf();
+  mapEl.innerHTML='';
+  drawCityBase();
+  // 已完成路线
+  p.forEach(a=>{
+    if(S.t>=a.delivery){
+      mapEl.appendChild(el('polyline',{
+        points:polyPoints(route(a.xy_donor,a.xy_receiver,a.i)),
+        fill:'none',stroke:'#8fce93','stroke-width':.14}));
+    }
+  });
+  // 在途路线（沿街道）
+  p.forEach(a=>{
+    if(S.t>=a.start && S.t<a.ret){
+      const r1=route(s.base,a.xy_donor,a.i+'out');
+      const r2=route(a.xy_donor,a.xy_receiver,a.i+'mid');
+      mapEl.appendChild(el('polyline',{
+        points:polyPoints(r1.concat(r2.slice(1))),
+        fill:'none',stroke:'#1a73e8','stroke-width':.12,'stroke-dasharray':'.32 .26',opacity:.62}));
+    }
+  });
+  s.donations.forEach(d=>{
+    const done=p.some(a=>a.i===d.id && S.t>=a.delivery);
+    mapEl.appendChild(el('circle',{cx:X(d.xy[0]),cy:Y(d.xy[1]),r:.42,
+      fill:done?'#e6f4ea':'#fff',stroke:done?'#188038':'#9aa0a6',
+      'stroke-width':.1,'stroke-dasharray':done?'0':'.18 .15'}));
+  });
+  s.receivers.forEach(r=>{
+    mapEl.appendChild(el('rect',{x:X(r.xy[0])-.45,y:Y(r.xy[1])-.45,width:.9,height:.9,rx:.12,
+      fill:'#5f6368'}));
+    mapEl.appendChild(el('text',{x:X(r.xy[0]),y:Y(r.xy[1])+.14,'text-anchor':'middle',
+      'font-size':.42,fill:'#fff','font-family':'monospace'},r.id));
+  });
+  mapEl.appendChild(el('polygon',{
+    points:`${X(s.base[0])},${Y(s.base[1])-.7} ${X(s.base[0])+.62},${Y(s.base[1])+.45} ${X(s.base[0])-.62},${Y(s.base[1])+.45}`,
+    fill:'#202124'}));
+  mapEl.appendChild(el('text',{x:X(s.base[0]),y:Y(s.base[1])+1.15,'text-anchor':'middle',
+    'font-size':.5,fill:'#5f6368'},'基地'));
+  // 停在基地的车错开显示，避免重叠成一坨
+  const BASE_OFF=[[-1.1,.85],[-.2,-.95],[1.05,.9],[1.1,-.9]];
+  s.vehicles.forEach((v,vi)=>{
+    const a=taskAt(v.id,S.t);
+    const pos=a?posOf(a,S.t):null;
+    const off=BASE_OFF[vi%BASE_OFF.length];
+    const at=pos?[pos[0],pos[1]]:[s.base[0]+off[0], s.base[1]+off[1]];
+    const col=COLORS[vi%COLORS.length];
+    mapEl.appendChild(el('circle',{cx:X(at[0]),cy:Y(at[1]),r:.72,fill:col,opacity:.22}));
+    mapEl.appendChild(el('circle',{cx:X(at[0]),cy:Y(at[1]),r:.4,fill:col,stroke:'#fff','stroke-width':.08}));
+    mapEl.appendChild(el('text',{x:X(at[0]),y:Y(at[1])-.78,'text-anchor':'middle',
+      'font-size':.42,fill:col,'font-weight':'bold','font-family':'monospace'},v.id));
+  });
+}
+
+function drawSide(){
+  const p=planOf(), s=sc();
+  const done=p.filter(a=>S.t>=a.delivery).length;
+  const busy=s.vehicles.filter(v=>taskAt(v.id,S.t)).length;
+  const M=s.algos[curAlgo].metrics;
+  const se=effOf(M);
+  const qty=p.filter(a=>S.t>=a.delivery).reduce((m,a)=>m+a.qty,0);
+
+  document.getElementById('kDone').innerHTML=`${done}<span class="u">/ ${p.length} 单</span>`;
+  document.getElementById('kBusy').innerHTML=`${busy}<span class="u">/ ${s.vehicles.length} 辆</span>`;
+  const ks=document.getElementById('kSlack');
+  ks.innerHTML=`${fmt(se)}<span class="u">分钟</span>`;
+  ks.className='v '+(se>=15?'good':(se>=5?'warn':'bad'));
+  document.getElementById('kQty').innerHTML=`${qty}<span class="u">份</span>`;
+  document.getElementById('clock').textContent=clockStr(S.t);
+
+  document.getElementById('fleetBody').innerHTML=s.vehicles.map((v,vi)=>{
+    const a=taskAt(v.id,S.t);
+    const col=COLORS[vi%COLORS.length];
+    let st,tag;
+    if(a){
+      const left=a.delivery-S.t;
+      st=a.i+' → '+a.j+(left>0?`（${Math.round(left)} 分钟后交接）`:'（已交接，返程中）');
+      tag='<span class="vtag tag-go">在途</span>';
+    }else{
+      const next=p.filter(x=>x.k===v.id && x.start>S.t).sort((x,y)=>x.start-y.start)[0];
+      if(next){ st=`待命，${Math.round(next.start-S.t)} 分钟后出发`; tag='<span class="vtag tag-idle">待命</span>'; }
+      else { st='已完成本轮任务'; tag='<span class="vtag tag-ok">完成</span>'; }
+    }
+    return `<div class="vrow"><i class="vdot" style="background:${col}"></i>
+      <span class="vname">${esc(v.id)}</span><span class="vst">${esc(st)}</span>${tag}</div>`;
+  }).join('');
+}
+
+function drawCmp(){
+  const s=sc();
+  const all=ALGO_ORDER.map(a=>({a,M:s.algos[a].metrics,st:s.algos[a].status}));
+  const maxQ=Math.max(...all.map(x=>x.M.delivered||0),1);
+  const maxS=Math.max(...all.map(x=>effOf(x.M)||0),1);
+  document.getElementById('cmp').innerHTML=all.map(x=>{
+    const se=effOf(x.M)||0;
+    return `<div class="algo ${x.a===curAlgo?'active':''}" onclick="pickAlgo('${x.a}')">
+      <div class="nm">${x.a}<span class="pill ${statusClass(x.st)==='opt'?'':'warn'}">${x.st}</span></div>
+      <div class="num"><span>送达量</span><b>${fmt(x.M.delivered)}</b></div>
+      <div class="barline"><i style="width:${(x.M.delivered/maxQ*100).toFixed(1)}%"></i></div>
+      <div class="num"><span>最小缓冲</span><b>${fmt(se)} 分</b></div>
+      <div class="barline g"><i style="width:${(se/maxS*100).toFixed(1)}%"></i></div>
+      <div class="num"><span>冻结方案 +15 分钟</span><b>${fmt(x.M.frozen_15)} 份</b></div>
+    </div>`;
+  }).join('');
+}
+
+function drawTable(){
+  const p=planOf().slice().sort((a,b)=>a.start-b.start);
+  document.getElementById('detailHint').textContent=
+    `${curAlgo} · ${p.length} 条任务 · 违例 ${sc().algos[curAlgo].violations}`;
+  const body=document.getElementById('detailBody');
+  if(!p.length){ body.innerHTML='<tr><td colspan="9" class="empty">无可行调度</td></tr>'; return; }
+  body.innerHTML=p.map(a=>{
+    const cls=a.slack>=15?'':(a.slack>=5?'warn':'bad');
+    return `<tr><td class="mono">${esc(a.i)}</td><td>${a.qty}</td><td class="mono">${esc(a.j)}</td>
+      <td class="mono">${esc(a.k)}</td><td class="mono">${a.start}</td><td class="mono">${a.delivery}</td>
+      <td class="mono">${a.ret}</td>
+      <td class="mono"><span class="pill ${cls}">${a.slack}</span></td>
+      <td>${a.slack>=15?'缓冲充足':(a.slack>=5?'缓冲偏紧':'缓冲极低')}</td></tr>`;
+  }).join('');
+}
+
+function drawAll(){ drawMap(); drawSide(); }
+
+let lastTs=0;
+function loop(ts){
+  const dt=(ts-lastTs)/1000; lastTs=ts;
+  if(S.playing){
+    S.t += dt*MIN_PER_SEC;
+    if(S.t>=tmax()){ S.t=tmax(); S.playing=false; syncPlayBtn(); }
+    document.getElementById('scrub').value=(S.t/tmax()*100);
+    drawAll();
+  }
+  requestAnimationFrame(loop);
+}
+function syncPlayBtn(){
+  const b=document.getElementById('playBtn');
+  b.textContent=S.playing?'⏸ 暂停':(S.t>=tmax()&&S.t>0?'↻ 重播':'▶ 播放');
+  b.classList.toggle('done',!S.playing&&S.t>=tmax()&&S.t>0);
+}
+document.getElementById('playBtn').onclick=()=>{
+  if(S.t>=tmax()) S.t=0;
+  S.playing=!S.playing;
+  syncPlayBtn();
+};
+document.getElementById('scrub').oninput=e=>{
+  S.playing=false; syncPlayBtn();
+  S.t=(+e.target.value)/100*tmax();
+  drawAll();
+};
+
+function pickAlgo(a){curAlgo=a;algoSel.value=a;render();}
+
+function render(){
+  const A=sc().algos[curAlgo];
+  const badge=document.getElementById('statusBadge');
+  badge.textContent=A.status; badge.className='badge '+statusClass(A.status);
+  document.getElementById('scrub').value=0;
+  S.t=0; S.playing=false; syncPlayBtn();
+  drawCmp(); drawTable(); drawAll();
+}
+
+scSel.onchange=e=>{curSc=+e.target.value;render();};
+algoSel.onchange=e=>{curAlgo=e.target.value;render();};
+
+/* ---------- 自定义数据 ---------- */
+const SAMPLE = {
+  name: "演示：合成街区",
+  base: [10, 10],
+  // confirmed / source 必填：服务端不接受"没写就当已确认"
+  donations: [
+    {id:"D01", qty:30, xy:[3,16], avail_from:0,  deadline:120, confirmed:true, source:"scenario_assumption"},
+    {id:"D02", qty:25, xy:[17,4], avail_from:30, deadline:90,  confirmed:true, source:"scenario_assumption"},
+    {id:"D03", qty:40, xy:[6,6],  avail_from:0,  deadline:150, confirmed:true, source:"scenario_assumption"}
+  ],
+  receivers: [
+    {id:"接收点 A", xy:[18,17], cap:100, start:0, end:480},
+    {id:"接收点 B",   xy:[2,3],   cap:80,  start:0, end:480},
+    {id:"接收点 C", xy:[14,8],  cap:60,  start:0, end:480}
+  ],
+  vehicles: [
+    {id:"V1", cap:50, start:0, end:480},
+    {id:"V2", cap:60, start:0, end:480}
+  ]
+};
+
+const modal=document.getElementById('modal');
+const jsonInput=document.getElementById('jsonInput');
+const modalErr=document.getElementById('modalErr');
+const btnRun=document.getElementById('btnRun');
+
+document.getElementById('btnCustom').onclick=()=>{
+  if(location.protocol==='file:'){
+    modalErr.textContent='自定义数据需要在服务模式下运行：请先执行 python run.py';
+    modal.classList.add('show');
+    if(!jsonInput.value) jsonInput.value=JSON.stringify(SAMPLE,null,2);
+    return;
+  }
+  modalErr.textContent='';
+  if(!jsonInput.value) jsonInput.value=JSON.stringify(SAMPLE,null,2);
+  modal.classList.add('show');
+  jsonInput.focus();
+};
+document.getElementById('btnCancel').onclick=()=>modal.classList.remove('show');
+modal.addEventListener('click',e=>{ if(e.target===modal) modal.classList.remove('show'); });
+
+btnRun.onclick=async()=>{
+  modalErr.textContent='';
+  let payload;
+  try{ payload=JSON.parse(jsonInput.value); }
+  catch(e){ modalErr.textContent='JSON 格式错误：'+e.message; return; }
+
+  btnRun.disabled=true; btnRun.textContent='求解中…';
+  try{
+    const res=await fetch('/solve',{method:'POST',
+      headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
+    const j=await res.json();
+    if(!j.ok) throw new Error(j.error||'求解失败');
+    DATA.scenarios.push(j.scenario);
+    curSc=DATA.scenarios.length-1;
+    refreshScSel();
+    modal.classList.remove('show');
+    render();
+  }catch(e){
+    modalErr.textContent='出错：'+e.message;
+  }finally{
+    btnRun.disabled=false; btnRun.textContent='运行调度';
+  }
+};
+
+render();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

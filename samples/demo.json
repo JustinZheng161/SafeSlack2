@@ -1,0 +1,20 @@
+{
+  "mode": "custom",
+  "name": "演示：两笔已确认，一笔待确认",
+  "base": [10, 10],
+  "tl": 0.5,
+  "donations": [
+    {"id": "D01", "qty": 30, "xy": [3, 16], "avail_from": 0, "deadline": 120, "confirmed": true, "source": "scenario_assumption"},
+    {"id": "D02", "qty": 25, "xy": [17, 4], "avail_from": 30, "deadline": 90, "confirmed": true, "source": "scenario_assumption"},
+    {"id": "D03", "qty": 40, "xy": [6, 6], "avail_from": 0, "deadline": 150, "confirmed": false, "source": "scenario_assumption"}
+  ],
+  "receivers": [
+    {"id": "R01", "xy": [18, 17], "cap": 100, "start": 0, "end": 480},
+    {"id": "R02", "xy": [2, 3], "cap": 80, "start": 0, "end": 480},
+    {"id": "R03", "xy": [14, 8], "cap": 60, "start": 0, "end": 480}
+  ],
+  "vehicles": [
+    {"id": "V1", "cap": 50, "start": 0, "end": 480},
+    {"id": "V2", "cap": 60, "start": 0, "end": 480}
+  ]
+}

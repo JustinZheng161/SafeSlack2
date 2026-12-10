@@ -1,0 +1,2 @@
+# Tested with CPython 3.12 and this OR-Tools release.
+ortools==9.15.6755
