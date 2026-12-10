@@ -1,0 +1,105 @@
+{
+  "name": "四批次食援 · 合成演示",
+  "mode": "custom",
+  "base": [
+    10,
+    10
+  ],
+  "tl": 2,
+  "donations": [
+    {
+      "id": "D01",
+      "qty": 30,
+      "confirmed": true,
+      "xy": [
+        3,
+        16
+      ],
+      "avail_from": 0,
+      "deadline": 54,
+      "source": "scenario_assumption"
+    },
+    {
+      "id": "D02",
+      "qty": 25,
+      "confirmed": true,
+      "xy": [
+        17,
+        4
+      ],
+      "avail_from": 30,
+      "deadline": 90,
+      "source": "scenario_assumption"
+    },
+    {
+      "id": "D03",
+      "qty": 40,
+      "confirmed": true,
+      "xy": [
+        6,
+        6
+      ],
+      "avail_from": 0,
+      "deadline": 82,
+      "source": "scenario_assumption"
+    },
+    {
+      "id": "D04",
+      "qty": 20,
+      "confirmed": true,
+      "xy": [
+        12,
+        11
+      ],
+      "avail_from": 0,
+      "deadline": 130,
+      "source": "scenario_assumption"
+    }
+  ],
+  "receivers": [
+    {
+      "id": "R01",
+      "xy": [
+        18,
+        17
+      ],
+      "cap": 100,
+      "start": 0,
+      "end": 180
+    },
+    {
+      "id": "R02",
+      "xy": [
+        2,
+        3
+      ],
+      "cap": 80,
+      "start": 0,
+      "end": 180
+    },
+    {
+      "id": "R03",
+      "xy": [
+        14,
+        8
+      ],
+      "cap": 60,
+      "start": 0,
+      "end": 180
+    }
+  ],
+  "vehicles": [
+    {
+      "id": "V1",
+      "cap": 50,
+      "start": 0,
+      "end": 180
+    },
+    {
+      "id": "V2",
+      "cap": 60,
+      "start": 0,
+      "end": 180
+    }
+  ]
+}
