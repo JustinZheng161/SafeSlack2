@@ -1,6 +1,7 @@
 import copy
 import http.client
 import json
+import os
 import pathlib
 import tempfile
 import threading
@@ -90,6 +91,7 @@ class HttpOperationsTest(unittest.TestCase):
         with run.open_server(0) as first:
             p = first.server_address[1]
             self.assertGreater(p, 0)
+            self.assertGreaterEqual(first.request_queue_size, 16)
             with patch.object(run, "DEFAULT_PORTS", (p, 0)):
                 with run.open_server() as second:
                     self.assertNotEqual(second.server_address[1], p)
@@ -111,6 +113,20 @@ class HttpOperationsTest(unittest.TestCase):
 
 
 class DashboardPublishTest(unittest.TestCase):
+    def test_dashboard_cache_refreshes_older_generated_markup(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = pathlib.Path(t)
+            template = root / "dashboard_template.html"
+            template.write_text("current template")
+            self.assertTrue(run.dashboard_needs_rebuild(root))
+            generated = root / "dashboard.html"
+            generated.write_text("last generated")
+            os.utime(template, ns=(2_000_000_000, 2_000_000_000))
+            os.utime(generated, ns=(1_000_000_000, 1_000_000_000))
+            self.assertTrue(run.dashboard_needs_rebuild(root))
+            os.utime(generated, ns=(3_000_000_000, 3_000_000_000))
+            self.assertFalse(run.dashboard_needs_rebuild(root))
+
     def test_replaces_only_after_complete_publication(self):
         with tempfile.TemporaryDirectory() as t:
             root = pathlib.Path(t)

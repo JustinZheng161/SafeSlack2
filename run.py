@@ -31,12 +31,18 @@ from request_schema import RequestError, parse_custom  # noqa: E402
 MODES = {"custom"}
 
 
+class LoopbackServer(http.server.ThreadingHTTPServer):
+    # Absorb short localhost bursts so callers receive the solver's explicit
+    # busy response instead of losing the connection before HTTP handling.
+    request_queue_size = 32
+
+
 def open_server(port=None):
     """Bind directly instead of checking a port and then racing another process."""
     ports = DEFAULT_PORTS if port is None else (port,)
     for candidate in ports:
         try:
-            return http.server.ThreadingHTTPServer(("127.0.0.1", candidate), Handler)
+            return LoopbackServer(("127.0.0.1", candidate), Handler)
         except OSError as exc:
             if port is not None or exc.errno != errno.EADDRINUSE:
                 raise
@@ -226,6 +232,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
+def dashboard_needs_rebuild(directory=WEB):
+    """Regenerate cached HTML if the shipped template has changed."""
+    try:
+        built = (directory / "dashboard.html").stat().st_mtime_ns
+        return (directory / "dashboard_template.html").stat().st_mtime_ns > built
+    except FileNotFoundError:
+        return True
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("page", nargs="?", choices=["dashboard"], default="dashboard")
@@ -235,7 +250,7 @@ def main():
     opts = parser.parse_args()
     if not has_ortools():
         parser.error("Install the runtime dependency: python -m pip install -r requirements.txt")
-    if opts.rebuild or not (WEB / "dashboard.html").exists():
+    if opts.rebuild or dashboard_needs_rebuild():
         subprocess.run([sys.executable, str(WEB / "build_dashboard.py")], cwd=HERE, check=True)
 
     if opts.port is not None and not 0 <= opts.port <= 65535:
