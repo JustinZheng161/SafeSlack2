@@ -29,6 +29,7 @@ MAX_MINUTES = 1_440      # 单日内分钟数；超出即视为单位用错
 DEFAULT_END = 480        # 历史口径：默认班次 0–480 分钟
 MAX_ID = 40
 MAX_NAME = 80
+MAX_ABS_COORDINATE = 1_000_000
 MIN_TL, MAX_TL = 0.1, 60.0
 
 _SOURCE_HINT = " / ".join(sorted(ALLOWED_SRC))
@@ -79,7 +80,10 @@ def _int(value, path, lo, hi):
 def _num(value, path):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         _fail(path, "必须是数字")
-    number = float(value)
+    try:
+        number = float(value)
+    except OverflowError:
+        _fail(path, "必须是有限数字")
     if not math.isfinite(number):
         _fail(path, "必须是有限数字")
     return number
@@ -88,7 +92,11 @@ def _num(value, path):
 def _xy(value, path):
     if not isinstance(value, (list, tuple)) or len(value) != 2:
         _fail(path, "必须是 [x, y] 两元素数组")
-    return [_num(value[0], f"{path}[0]"), _num(value[1], f"{path}[1]")]
+    out = [_num(value[0], f"{path}[0]"), _num(value[1], f"{path}[1]")]
+    for i, coordinate in enumerate(out):
+        if abs(coordinate) > MAX_ABS_COORDINATE:
+            _fail(f"{path}[{i}]", f"坐标绝对值不能大于 {MAX_ABS_COORDINATE}")
+    return out
 
 
 def _latlon(value, path):
@@ -125,16 +133,16 @@ def _flag(value, path):
 def _source(value, path):
     if value is None:
         _fail(path, f"必填：截止时间来源，可选 {_SOURCE_HINT}")
-    if value not in ALLOWED_SRC:
-        _fail(path, f"必须是 {_SOURCE_HINT} 之一，收到 {value!r}")
+    if not isinstance(value, str) or value not in ALLOWED_SRC:
+        _fail(path, f"必须是 {_SOURCE_HINT} 之一")
     return value
 
 
 def _priority(value, path):
     if value is None:
         return "normal"
-    if value not in PRIORITY_LABELS:
-        _fail(path, f"必须是 {', '.join(PRIORITY_LABELS)} 之一，收到 {value!r}")
+    if not isinstance(value, str) or value not in PRIORITY_LABELS:
+        _fail(path, f"必须是 {', '.join(PRIORITY_LABELS)} 之一")
     return value
 
 
@@ -209,13 +217,13 @@ def _receiver(entry, index, prefix, *, geo):
 def _foods(value, path):
     if not isinstance(value, list) or not value:
         _fail(path, "必须是非空食品类型数组")
-    if any(food not in FOOD_CODES for food in value):
+    if any(not isinstance(food, str) or food not in FOOD_CODES for food in value):
         _fail(path, f"食品类型只能取 {', '.join(FOOD_CODES)}")
     return list(dict.fromkeys(value))
 
 
 def _food(value, path):
-    if value not in FOOD_CODES:
+    if not isinstance(value, str) or value not in FOOD_CODES:
         _fail(path, f"食品类型只能取 {', '.join(FOOD_CODES)}")
     return value
 

@@ -58,3 +58,10 @@ python web/build_dashboard.py --all --seed 0 --time-limit 1
 - `LICENSE`：原项目 MIT 许可证及版权声明；第三方运行依赖按各自许可证安装，人工作品或数据不随仓库发布。
 
 **English summary.** SafeSlack2 prototypes time-window dispatch for food rescue. It schedules only confirmed quantities and handoff windows, independently verifies the plan, and makes the trade-off between scheduled volume and delay retention visible. The repository is a curated demonstration of the existing SafeSlack project; all included inputs and charts are synthetic.
+
+### 本机运维检查
+
+- `GET /healthz` 检查监听进程；`GET /readyz` 检查看板文件和求解器依赖，未就绪返回 HTTP 503。两者也支持 HEAD。
+- `python run.py --port 0 --no-browser` 让操作系统直接分配本机端口；端口以终端打印的实际地址为准，适合自动验收。未指定端口时直接依次绑定 8000–8119，不先探测再绑定。
+- 新看板生成成功才替换原文件；生成失败保留上次的完整看板。自定义求解不写回看板、不落盘，也不在运行日志中记录请求体；不要拿真实捐赠地址或人员信息做比赛演示。
+- 本机 HTTP 不是多租户服务。部署到机构网络前仍须实现并验收账号认证、角色审批、数据留存、备份恢复和实地调度流程；不要直接暴露这个入口。

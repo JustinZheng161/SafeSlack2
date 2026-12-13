@@ -9,7 +9,9 @@ import argparse
 import json
 import os
 import sys
+import tempfile
 from dataclasses import asdict
+from pathlib import Path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -90,6 +92,30 @@ def export(seed=0, tl=0.6, scenes=("S1", "S2", "S5", "S9")):
     return data
 
 
+def publish_dashboard(data, *, template=TEMPLATE, output=OUTPUT):
+    """Keep the last complete dashboard if a rebuild is interrupted or fails."""
+    template, output = Path(template), Path(output)
+    html = template.read_text(encoding="utf-8")
+    marker = "__SAFESLACK_DATA__"
+    if html.count(marker) != 1:
+        raise ValueError("Dashboard template must contain exactly one data marker")
+    payload = json.dumps(data, ensure_ascii=False, allow_nan=False).replace("</", "<\\/")
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=output.parent,
+            prefix=f".{output.name}-", suffix=".tmp", delete=False,
+        ) as pending:
+            tmp = Path(pending.name)
+            pending.write(html.replace(marker, payload))
+            pending.flush()
+            os.fsync(pending.fileno())
+        os.replace(tmp, output)
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--all", action="store_true", help="Run all ten upstream synthetic scenarios")
@@ -100,13 +126,7 @@ def main():
         parser.error("--time-limit must be 0.1–60 seconds")
     scenes = SCENARIOS if args.all else ("S1", "S2", "S5", "S9")
     data = export(seed=args.seed, tl=args.time_limit, scenes=scenes)
-    with open(TEMPLATE, encoding="utf8") as f:
-        html = f.read()
-    # 转义 </ 防止数据里的标签截断 <script>
-    payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
-    html = html.replace("__SAFESLACK_DATA__", payload)
-    with open(OUTPUT, "w", encoding="utf8") as f:
-        f.write(html)
+    publish_dashboard(data)
     n_rows = sum(len(s["algos"][a]["plan"]) for s in data["scenarios"] for a in s["algos"])
     print(f"已生成 {OUTPUT}")
     print(f"场景 {len(data['scenarios'])} 个 × 算法 {len(data['scenarios'][0]['algos'])} 个，共 {n_rows} 条调度记录")

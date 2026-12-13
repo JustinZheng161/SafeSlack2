@@ -1,10 +1,10 @@
 """Launch the synthetic SafeSlack contest demo on the loopback interface."""
 import argparse
+import errno
 import http.server
 import json
 import logging
 import pathlib
-import socket
 
 import subprocess
 import sys
@@ -16,6 +16,8 @@ WEB = HERE / "web"
 
 # 单次请求体上限（点位 JSON 只有几 KB，1MB 足够且能挡住误发的大包）
 MAX_BODY = 1_000_000
+READ_TIMEOUT_SECONDS = 5
+DEFAULT_PORTS = range(8000, 8120)
 # 求解串行化：CP-SAT 与路网图不是线程安全的，并发 /solve 只会互相拖慢
 SOLVE_LOCK = threading.Lock()
 
@@ -29,19 +31,27 @@ from request_schema import RequestError, parse_custom  # noqa: E402
 MODES = {"custom"}
 
 
-def free_port(start=8000, end=8120):
-    for p in range(start, end):
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            if s.connect_ex(("127.0.0.1", p)) != 0:
-                return p
-    return None
+def open_server(port=None):
+    """Bind directly instead of checking a port and then racing another process."""
+    ports = DEFAULT_PORTS if port is None else (port,)
+    for candidate in ports:
+        try:
+            return http.server.ThreadingHTTPServer(("127.0.0.1", candidate), Handler)
+        except OSError as exc:
+            if port is not None or exc.errno != errno.EADDRINUSE:
+                raise
+    raise OSError(errno.EADDRINUSE, "No local HTTP port available in 8000–8119")
+
+
+class SolverUnavailable(RuntimeError):
+    """Local solver dependency is not available."""
 
 
 def has_ortools():
     try:
-        import ortools  # noqa: F401
-        return True
-    except ImportError:
+        from ortools.sat.python import cp_model
+        return callable(cp_model.CpSolver)
+    except (ImportError, OSError):
         return False
 
 
@@ -52,7 +62,7 @@ def solve_custom(p):
     规模超限都在这里变成 400，不进求解器。
     """
     if not has_ortools():
-        raise RuntimeError(
+        raise SolverUnavailable(
             "当前 Python 没有 ortools，无法求解自定义数据。"
             "请用 Python 3.10–3.12 的虚拟环境（ortools 不支持 3.13）："
             "pip install ortools")
@@ -101,16 +111,40 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=self.directory, **kw)
 
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(READ_TIMEOUT_SECONDS)
+
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        super().end_headers()
+
+
     def _json(self, code, obj):
         data = json.dumps(obj, ensure_ascii=False).encode("utf8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
-        self.wfile.write(data)
+        if self.command != "HEAD":
+            self.wfile.write(data)
 
     def _get_dashboard(self, head=False):
-        if self.path.split("?", 1)[0] not in ("/", "/dashboard.html"):
+        path = self.path.split("?", 1)[0]
+        if path == "/healthz":
+            self._json(200, {"status": "ok"})
+            return
+        if path == "/readyz":
+            missing = []
+            if not pathlib.Path(self.directory, "dashboard.html").is_file():
+                missing.append("dashboard")
+            if not has_ortools():
+                missing.append("solver")
+            self._json(503 if missing else 200,
+                       {"status": "not_ready" if missing else "ready", "missing": missing})
+            return
+        if path not in ("/", "/dashboard.html"):
             self.send_error(404)
             return
         self.path = "/dashboard.html"
@@ -138,10 +172,21 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self._json(413, {"ok": False,
                              "error": f"请求体过大（{n} 字节，上限 {MAX_BODY}）"})
             return
+        if self.headers.get_content_type() != "application/json":
+            self._json(415, {"ok": False, "error": "请求体需要 application/json"})
+            return
         try:
-            payload = json.loads(self.rfile.read(n).decode("utf8"))
-        except Exception as e:
-            self._json(400, {"ok": False, "error": f"请求体不是合法 JSON：{e}"})
+            raw = self.rfile.read(n)
+        except TimeoutError:
+            self._json(408, {"ok": False, "error": "读取请求超时"})
+            return
+        if len(raw) != n:
+            self._json(400, {"ok": False, "error": "请求体未完整接收"})
+            return
+        try:
+            payload = json.loads(raw.decode("utf8"))
+        except (ValueError, RecursionError):
+            self._json(400, {"ok": False, "error": "请求体不是合法 JSON"})
             return
         if not isinstance(payload, dict):
             # 数组/字符串/数字在 .get() 处会变成 500，这里先拦掉
@@ -157,21 +202,25 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         try:
             mode = payload.get("mode", "custom")
-            if mode not in MODES:
-                raise RequestError(f"mode 只能是 {' / '.join(sorted(MODES))}，收到 {mode!r}", "mode")
+            if not isinstance(mode, str) or mode not in MODES:
+                raise RequestError("mode 只能是 custom", "mode")
             result = {"ok": True, "mode": mode, "scenario": solve_custom(payload)}
-            self._json(200, result)
-        except RequestError as e:
-            self._json(400, {"ok": False, "error": str(e), "field": e.field})
-        except (ValueError, KeyError, TypeError) as e:
-            self._json(400, {"ok": False, "error": f"{type(e).__name__}: {e}"})
-        except RuntimeError as e:
-            self._json(503, {"ok": False, "error": str(e)})
-        except Exception:
-            logging.exception("求解失败")
-            self._json(500, {"ok": False, "error": "服务端求解失败，详见终端日志"})
+            status = 200
+        except RequestError as exc:
+            status, result = 400, {"ok": False, "error": str(exc), "field": exc.field}
+        except SolverUnavailable:
+            status, result = 503, {"ok": False, "error": "本机求解器不可用"}
+        except Exception as exc:
+            # Operational logs must not echo the scenario, dates or coordinates.
+            logging.error("solve_failed error_type=%s", type(exc).__name__)
+            status, result = 500, {"ok": False, "error": "服务端求解失败，详见终端日志"}
         finally:
             SOLVE_LOCK.release()
+        try:
+            self._json(status, result)
+        except (BrokenPipeError, ConnectionResetError):
+            # The browser may leave a view while a local solve finishes.
+            return
 
     def log_message(self, *a):
         pass
@@ -189,11 +238,15 @@ def main():
     if opts.rebuild or not (WEB / "dashboard.html").exists():
         subprocess.run([sys.executable, str(WEB / "build_dashboard.py")], cwd=HERE, check=True)
 
-    port = opts.port if opts.port is not None else free_port()
-    if port is None or not 0 < port < 65536:
-        parser.error("Choose a valid --port")
-    url = f"http://127.0.0.1:{port}/dashboard.html"
-    with http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler) as httpd:
+    if opts.port is not None and not 0 <= opts.port <= 65535:
+        parser.error("Choose a valid --port (0 requests an available local port)")
+    try:
+        server = open_server(opts.port)
+    except OSError as exc:
+        parser.error(f"Cannot bind a loopback HTTP server: {exc.strerror}")
+    with server as httpd:
+        port = httpd.server_address[1]
+        url = f"http://127.0.0.1:{port}/dashboard.html"
         print("SafeSlack2 · synthetic dispatch demo", flush=True)
         print(url, flush=True)
         if not opts.no_browser:
